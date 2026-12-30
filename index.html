@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="jour">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f3eee2">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Mon bord">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <title>Mon tableau de bord</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icone-180.png">
+  <link rel="icon" href="icone-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main></main>
+  <button id="plus" data-a="plus" aria-label="Ajouter">+</button>
+  <nav aria-label="Écrans">
+    <button data-a="onglet" data-v="aujourdhui"><span>🌿</span>Aujourd’hui</button>
+    <button data-a="onglet" data-v="projets"><span>🪵</span>Projets</button>
+    <button data-a="onglet" data-v="budget"><span>💶</span>Budget</button>
+    <button data-a="onglet" data-v="reglages"><span>⚙️</span>Réglages</button>
+  </nav>
+  <dialog id="feuille"></dialog>
+  <p id="toast" role="status" hidden></p>
+  <script src="logic.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
