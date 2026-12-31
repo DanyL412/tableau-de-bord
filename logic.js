@@ -68,6 +68,22 @@ function estFerie(date) {
 
 const typePour = (date, avecEnfants) => `${estFerie(date) ? 'ferie' : 'tt'}-${avecEnfants ? 'avec' : 'sans'}`;
 
+// Numéro de semaine du calendrier (ISO : la semaine 1 contient le premier jeudi de janvier).
+function semaine(date) {
+  const jeudi = ajouterJours(lundi(date), 3);
+  return 1 + Math.floor((Date.parse(jeudi) - Date.parse(jeudi.slice(0, 4) + '-01-01')) / (7 * 864e5));
+}
+
+// Alternance : arrivée le vendredi des semaines choisies, départ le vendredi des autres.
+// On regarde le dernier vendredi passé. null si l'alternance n'est pas réglée.
+function avecEnfants(date, mn, { alternance, enfantsArrivee, enfantsDepart }) {
+  if (alternance !== 'paire' && alternance !== 'impaire') return null;
+  const arrive = v => (semaine(v) % 2 === 0) === (alternance === 'paire');
+  const v = ajouterJours(date, -((new Date(date + 'T12:00:00').getDay() + 2) % 7));
+  if (v === date && mn < minutes(arrive(v) ? enfantsArrivee : enfantsDepart)) return arrive(ajouterJours(v, -7));
+  return arrive(v);
+}
+
 // Autres journées spéciales du même mois que « date ».
 const autresSpeciales = (dates, date) =>
   new Set(dates.filter(d => d !== date && d.slice(0, 7) === date.slice(0, 7))).size;
@@ -132,7 +148,7 @@ function verifier(d) {
   const centimes = x => Number.isInteger(x) && x >= 0;
   return obj(d) && d.app === 'tableau-de-bord' && d.v === 1
     && obj(d.reglages) && obj(d.coches) && obj(d.jour) && Array.isArray(d.jour.ecartees)
-    && ['enfantsDebut', 'enfantsFin', 'chantierDebut', 'chantierArret', 'choixSoir', 'soirDebut', 'soirFin']
+    && ['enfantsArrivee', 'enfantsDepart', 'enfantsDebut', 'enfantsFin', 'chantierDebut', 'chantierArret', 'choixSoir', 'soirDebut', 'soirFin']
       .every(k => d.reglages[k] === undefined || /^\d{2}:\d{2}$/.test(d.reglages[k]))
     && ['revenus', 'charges', 'courantes'].every(k => centimes(d.reglages[k]))
     && liste(d.reglages.habitudes, h => texte(h.id) && texte(h.nom)) && d.reglages.habitudes.length <= 3
@@ -146,5 +162,5 @@ function verifier(d) {
 }
 
 if (typeof module !== 'undefined') module.exports = {
-  verifier, modesPour, estFerie, typePour, autresSpeciales, jourLogique, ajouterJours, lundi, dansPlage, lireMontant, score7, resteDuMois, etatEnveloppes, simuler, csvDepenses,
+  verifier, semaine, avecEnfants, modesPour, estFerie, typePour, autresSpeciales, jourLogique, ajouterJours, lundi, dansPlage, lireMontant, score7, resteDuMois, etatEnveloppes, simuler, csvDepenses,
 };

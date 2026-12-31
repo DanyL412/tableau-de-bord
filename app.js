@@ -29,6 +29,7 @@ function exemples() {
     reglages: {
       revenus: 200000, charges: 100000, courantes: 70000, jourPoint: 0, theme: 'auto',
       enfantsDebut: '07:30', enfantsFin: '09:00', chantierDebut: '18:00', chantierArret: '21:30',
+      alternance: 'non', enfantsArrivee: '18:00', enfantsDepart: '18:00',
       choixSoir: '21:00', soirDebut: '20:00', soirFin: '07:00',
       habitudes: [
         { id: 'ecrans', nom: 'Écrans éteints à 22 h 30', quand: 'veille' },
@@ -118,11 +119,34 @@ function nouvelleJournee() {
   if (S.jour.date === t) return;
   const d = S.demain && S.demain.date === t ? S.demain : null;
   if (S.demain?.mode === 'speciale' && S.demain.date <= t) S.speciales.push(S.demain.date);
-  const type = d?.type || typePour(t, S.jour.type.endsWith('avec'));
-  const mode = d?.mode || modeValide(type, S.jour.mode === 'speciale' ? null : S.jour.mode);
+  const type = (d?.manuel && d.type) || typeAuto() || d?.type || typePour(t, S.jour.type.endsWith('avec'));
+  const mode = modeValide(type, d?.mode || (S.jour.mode === 'speciale' ? null : S.jour.mode));
   S.demain = null;
-  S.jour = { date: t, type, mode, actionId: d?.actionId || null, texte: d?.texte || null, fait: false, ecartees: [], enfants: null };
+  S.jour = { date: t, type, manuel: !!d?.manuel, mode, actionId: d?.actionId || null, texte: d?.texte || null, fait: false, ecartees: [], enfants: null };
   sauver();
+}
+
+// Type calculé d'après le calendrier et l'alternance ; null si l'alternance n'est pas réglée.
+const DEBUT_JOUR = 4 * 60;
+function typeAuto(date = aujourdhui(), mn = minutesDuJour()) {
+  const avec = avecEnfants(date, mn, S.reglages);
+  return avec === null ? null : typePour(date, avec);
+}
+const minutesDuJour = (now = new Date()) => (now.getHours() < 4 ? 1440 : 0) + now.getHours() * 60 + now.getMinutes();
+
+// Le type suit le calendrier (y compris en cours de vendredi), sauf choix à la main ce jour-là.
+function suivreCalendrier() {
+  const j = S.jour, type = typeAuto();
+  if (!type || j.manuel || type === j.type) return;
+  Object.assign(j, { type, mode: modeValide(type, j.mode) });
+  sauver();
+}
+
+function noteJour(date, manuel) {
+  if (S.reglages.alternance === 'non') return '';
+  if (manuel) return ' · choisi à la main';
+  const matin = avecEnfants(date, DEBUT_JOUR, S.reglages), soir = avecEnfants(date, 1439, S.reglages);
+  return ' · automatique' + (matin === soir ? '' : soir ? `, enfants dès ${heureFr(S.reglages.enfantsArrivee)}` : `, enfants jusqu’à ${heureFr(S.reglages.enfantsDepart)}`);
 }
 
 const modeValide = (type, mode) => modesPour(type).includes(mode) ? mode : modesPour(type)[0];
@@ -240,7 +264,7 @@ function ecranAujourdhui() {
     <button class="carte reussites" data-a="reussites">
       <span>⭐ ${derniere ? esc(derniere.texte) : 'Ta première réussite viendra'}</span><b>${semaine} cette semaine</b></button>
     ${blocAction()}
-    <section class="carte"><p class="doux">Ma journée</p>
+    <section class="carte"><p class="doux">Ma journée${noteJour(t, S.jour.manuel)}</p>
       ${choixJournee(S.jour.type, S.jour.mode, 'type', 'mode')}</section>
     ${!sansAction(S.jour.mode) && pointDu() ? '<button class="gros second" data-a="point">Point hebdo (15 min)</button>' : ''}
     <button class="gros second" data-a="dix">J’ai 10 minutes</button>
@@ -353,6 +377,8 @@ function ecranReglages() {
     <section class="carte">${depliant('argent', 'Argent (par mois)', champ('revenus', 'Revenus', 'euros') + champ('charges', 'Charges fixes', 'euros') + champ('courantes', 'Dépenses courantes', 'euros'))}</section>
     <section class="carte">${depliant('habitudes', 'Habitudes (3 maximum)', `<ul>${habitudes}</ul>${r.habitudes.length < 3 ? '<button data-a="ajouterHabitude">+ Habitude</button>' : ''}`)}</section>
     <section class="carte">${depliant('categories', 'Catégories', `<ul>${categories}</ul><button data-a="ajouterCategorie">+ Catégorie</button>`)}</section>
+    <section class="carte">${depliant('alternance', 'Semaines avec enfants', select('alternance', 'Arrivée le vendredi', [['non', 'pas d’alternance'], ['paire', 'semaines paires'], ['impaire', 'semaines impaires']])
+      + champ('enfantsArrivee', 'Heure d’arrivée') + champ('enfantsDepart', 'Heure de départ, le vendredi suivant'))}</section>
     <section class="carte">${depliant('heures', 'Heures', champ('enfantsDebut', 'Matin enfants, début') + champ('enfantsFin', 'Matin enfants, fin')
       + champ('chantierDebut', 'Chantier, début') + champ('chantierArret', 'Chantier, arrêt') + champ('choixSoir', 'Choix du soir dès')
       + champ('soirDebut', 'Thème sombre dès') + champ('soirFin', 'Thème clair dès'))}</section>
@@ -375,6 +401,7 @@ function appliquerTheme() {
 
 function afficher() {
   nouvelleJournee();
+  suivreCalendrier();
   appliquerTheme();
   const rappel = sauvegardeAncienne() ? '<button class="rappel" data-a="sauvegarder">💾 Une petite sauvegarde ?</button>' : '';
   const exemple = S.exemple && onglet === 'aujourdhui' ? '<p class="doux centre">Données d’exemple</p>' : '';
@@ -511,18 +538,19 @@ let demainChoisi = null;
 // Choix du soir : type et mode de demain, puis une action parmi 3 ou écrite à la main.
 function feuilleSoir(type, mode) {
   const date = ajouterJours(aujourdhui(), 1), deja = S.demain?.date === date ? S.demain : null;
-  type ||= deja?.type || typePour(date, S.jour.type.endsWith('avec'));
+  type ||= (deja?.manuel && deja.type) || typeAuto(date, DEBUT_JOUR) || deja?.type || typePour(date, S.jour.type.endsWith('avec'));
   mode = modeValide(type, mode || deja?.mode || (S.jour.mode === 'speciale' ? null : S.jour.mode));
   demainChoisi = { type, mode };
+  const manuel = type !== typeAuto(date, DEBUT_JOUR);
   const props = sansAction(mode) ? [] : candidates(mode).slice(0, 3);
-  feuille(`<h2>Demain</h2>${choixJournee(type, mode, 'typeDemain', 'modeDemain')}
+  feuille(`<h2>Demain</h2><p class="doux">${dateFr(date, { weekday: 'long', day: 'numeric', month: 'long' })}${noteJour(date, manuel)}</p>${choixJournee(type, mode, 'typeDemain', 'modeDemain')}
     ${props.map((a, i) => `<label class="puce large"><input type="radio" name="action" value="${esc(a.id)}" ${i ? '' : 'checked'}><span>${esc(a.titre)}</span></label>`).join('')}
     ${sansAction(mode) ? `<p>${mode === 'garde' ? 'Garde' : 'Journée spéciale'} : aucune action demandée.</p>` : champTexte('texte', 'Ou écris la tienne', '', '')}
     <button class="gros">C’est choisi</button>`,
   f => {
     const texte = (f.texte || '').trim();
     if (mode === 'speciale' && deja?.mode !== 'speciale' && !specialeOk(date)) return;
-    S.demain = { date, type, mode, texte: texte || null, actionId: texte ? null : f.action || null };
+    S.demain = { date, type, manuel, mode, texte: texte || null, actionId: texte ? null : f.action || null };
     valider();
     feuille('<div class="nuit"><p>🌙</p><h2>C’est noté, bonne nuit.</h2><p>Éteins l’écran, médite 2 minutes, puis au lit.</p></div>');
   });
@@ -619,7 +647,7 @@ const A = {
   },
   reussites: listeReussites,
   supprimerReussite: d => { retirer('reussites', d.id); valider(); listeReussites(); },
-  type: d => changerJour(d.v, modeValide(d.v, S.jour.mode)),
+  type: d => { S.jour.manuel = d.v !== typeAuto(); changerJour(d.v, modeValide(d.v, S.jour.mode)); },
   mode: d => changerJour(S.jour.type, d.v),
   enfants: d => { S.jour.enfants = d.v; reussite(d.v); valider(); },
   fait: () => {
@@ -725,7 +753,11 @@ document.addEventListener('change', e => {
       const v = lireMontant(t.value || '0');
       if (v === null) return toast('Montant non compris.');
       r[d.reg] = v;
-    } else if (t.value) r[d.reg] = d.reg === 'jourPoint' ? +t.value : t.value;
+    } else if (t.value) {
+      // Régler l'alternance la fait suivre tout de suite, dès aujourd'hui.
+      if (['alternance', 'enfantsArrivee', 'enfantsDepart'].includes(d.reg)) { S.jour.manuel = false; if (S.demain) S.demain.manuel = false; }
+      r[d.reg] = d.reg === 'jourPoint' ? +t.value : t.value;
+    }
   }
   else if (d.hab) r.habitudes.find(h => h.id === d.hab).nom = t.value.trim() || 'Habitude';
   else if (d.quand) r.habitudes.find(h => h.id === d.quand).quand = t.value;
