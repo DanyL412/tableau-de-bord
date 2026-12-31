@@ -1,5 +1,5 @@
 // Hors connexion. Ne touche jamais aux données (elles sont dans localStorage).
-const CACHE = 'tdb-v1';
+const CACHE = 'tdb-v2';
 const FICHIERS = ['./', 'index.html', 'style.css', 'logic.js', 'app.js', 'manifest.webmanifest', 'icone-180.png', 'icone-192.png', 'icone-512.png'];
 
 self.addEventListener('install', e => {

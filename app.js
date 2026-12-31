@@ -1,5 +1,9 @@
 const CLE = 'tdb-donnees'; // ne jamais renommer : c'est là que vivent les données
 const MODES = { enfants: 'Enfants', chantier: 'Chantier', garde: 'Garde', repos: 'Repos' };
+const NOMS = { ...MODES, speciale: '✨ Journée spéciale' };
+const TYPES = { 'tt-sans': 'TT sans enfants', 'tt-avec': 'TT avec enfants', 'ferie-sans': 'Férié sans enfants', 'ferie-avec': 'Férié avec enfants' };
+const SPECIALES_MAX = 2; // par mois
+const sansAction = mode => mode === 'garde' || mode === 'speciale';
 const DUREES = { 5: '5 min', 10: '10 min', 15: '15 min', 30: 'plus de 15 min' };
 const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
 
@@ -32,8 +36,8 @@ function exemples() {
         { id: 'sport', nom: '5 minutes de sport', quand: 'jour' },
       ],
     },
-    coches: {}, reussites: [], points: [],
-    jour: { date: t, mode: 'repos', actionId: null, texte: null, fait: false, ecartees: [], enfants: null },
+    coches: {}, reussites: [], points: [], speciales: [],
+    jour: { date: t, type: typePour(t, true), mode: 'repos', actionId: null, texte: null, fait: false, ecartees: [], enfants: null },
     demain: null,
     projets: [
       { id: uid(), nom: 'Rénovation', objectif: 'Une chambre terminée fin mars', actif: true, actions: [
@@ -72,7 +76,9 @@ function exemples() {
 // Les champs ajoutés par une mise à jour prennent leur valeur par défaut, sans toucher au reste.
 function completer(d) {
   const e = exemples();
-  return { ...e, ...d, reglages: { ...e.reglages, ...d.reglages } };
+  // Avant les types de journée, on n'avait que le mode : on en déduit le type.
+  const typer = j => j && (TYPES[j.type] ? j : { ...j, type: typePour(j.date, ['enfants', 'repos'].includes(j.mode)) });
+  return { ...e, ...d, jour: typer(d.jour), demain: typer(d.demain), reglages: { ...e.reglages, ...d.reglages } };
 }
 
 let ecriture = true, alerte = '';
@@ -111,9 +117,37 @@ function nouvelleJournee() {
   const t = aujourdhui();
   if (S.jour.date === t) return;
   const d = S.demain && S.demain.date === t ? S.demain : null;
-  S.jour = { date: t, mode: d?.mode || S.jour.mode, actionId: d?.actionId || null, texte: d?.texte || null, fait: false, ecartees: [], enfants: null };
+  if (S.demain?.mode === 'speciale' && S.demain.date <= t) S.speciales.push(S.demain.date);
+  const type = d?.type || typePour(t, S.jour.type.endsWith('avec'));
+  const mode = d?.mode || modeValide(type, S.jour.mode === 'speciale' ? null : S.jour.mode);
+  S.demain = null;
+  S.jour = { date: t, type, mode, actionId: d?.actionId || null, texte: d?.texte || null, fait: false, ecartees: [], enfants: null };
   sauver();
 }
+
+const modeValide = (type, mode) => modesPour(type).includes(mode) ? mode : modesPour(type)[0];
+
+// Prévient à partir de la 3e journée spéciale du mois. Vrai = on continue.
+function specialeOk(date) {
+  const prevues = S.demain?.mode === 'speciale' ? [S.demain.date] : [];
+  const n = autresSpeciales([...S.speciales, ...prevues], date);
+  return n < SPECIALES_MAX || oui(`Tu as déjà ${n} journées spéciales en ${moisFr(date.slice(0, 7))} (${SPECIALES_MAX} maximum). En ajouter une de plus quand même ?`);
+}
+
+function changerJour(type, mode) {
+  const j = S.jour, change = mode !== j.mode;
+  if (change && mode === 'speciale' && !specialeOk(j.date)) return;
+  S.speciales = S.speciales.filter(x => x !== j.date);
+  if (mode === 'speciale') S.speciales.push(j.date);
+  Object.assign(j, { type, mode }, change && { actionId: null, texte: null, ecartees: [] });
+  valider();
+}
+
+// Les 4 types, puis seulement les modes possibles ce jour-là.
+const choixJournee = (type, mode, aType, aMode) => `<div class="choix types">${Object.entries(TYPES).map(([k, v]) =>
+    `<button type="button" aria-pressed="${k === type}" data-a="${aType}" data-v="${k}">${v}</button>`).join('')}</div>
+  <p class="doux">Mode</p><div class="choix">${modesPour(type).map(k =>
+    `<button type="button" aria-pressed="${k === mode}" data-a="${aMode}" data-v="${k}">${NOMS[k]}</button>`).join('')}</div>`;
 
 // ---------- actions des projets ----------
 
@@ -154,7 +188,9 @@ function cocherAction(a, faite) {
 function blocAction() {
   const j = S.jour, r = S.reglages, now = new Date();
   const calme = (titre, texte) => `<section class="carte action"><h2>${titre}</h2><p class="doux">${texte}</p></section>`;
-  if (j.mode === 'garde') return calme('Garde', 'Le strict minimum. Rien à faire.');
+  const ferie = j.type.startsWith('ferie');
+  if (j.mode === 'speciale') return calme('✨ Journée spéciale', 'Hors programme aujourd’hui. Profites-en, rien à suivre.');
+  if (j.mode === 'garde') return calme('Garde', ferie ? 'Le strict minimum, toute la journée. Rien à faire.' : 'Après le travail, le strict minimum. Rien à faire.');
   if (j.mode === 'enfants' && dansPlage(now, r.enfantsDebut, r.enfantsFin)) {
     return j.enfants
       ? calme('Bravo', `${esc(j.enfants)} : c’est noté. Le reste est libre.`)
@@ -170,8 +206,8 @@ function blocAction() {
   if (!a) return calme('Action du jour', 'Rien à proposer. C’est très bien aussi.');
   const p = a.actionId && projetDe(a.actionId);
   const sur = a.geste ? 'Premier geste' : a.proposition ? 'Proposition' : 'Action n° 1';
-  const quand = j.mode === 'chantier' && !soiree ? ` · ce soir après ${heureFr(r.chantierDebut)}` : '';
-  const arret = j.mode === 'chantier' && soiree ? `<p class="arret">⏰ On s’arrête à ${heureFr(r.chantierArret)}</p>` : '';
+  const quand = j.mode === 'chantier' && !ferie && !soiree ? ` · ce soir après ${heureFr(r.chantierDebut)}` : '';
+  const arret = j.mode === 'chantier' && (ferie || soiree) ? `<p class="arret">⏰ On s’arrête à ${heureFr(r.chantierArret)}</p>` : '';
   return `<section class="carte action">
     <p class="doux">${sur}${p ? ' · ' + esc(p.nom) : ''}${quand}</p>
     <h2>${esc(a.texte)}</h2>${arret}
@@ -204,10 +240,9 @@ function ecranAujourdhui() {
     <button class="carte reussites" data-a="reussites">
       <span>⭐ ${derniere ? esc(derniere.texte) : 'Ta première réussite viendra'}</span><b>${semaine} cette semaine</b></button>
     ${blocAction()}
-    <section class="carte"><p class="doux">Mode du jour</p>
-      <div class="choix">${Object.entries(MODES).map(([k, v]) =>
-        `<button aria-pressed="${S.jour.mode === k}" data-a="mode" data-v="${k}">${v}</button>`).join('')}</div></section>
-    ${S.jour.mode === 'repos' && pointDu() ? '<button class="gros second" data-a="point">Point hebdo (15 min)</button>' : ''}
+    <section class="carte"><p class="doux">Ma journée</p>
+      ${choixJournee(S.jour.type, S.jour.mode, 'type', 'mode')}</section>
+    ${!sansAction(S.jour.mode) && pointDu() ? '<button class="gros second" data-a="point">Point hebdo (15 min)</button>' : ''}
     <button class="gros second" data-a="dix">J’ai 10 minutes</button>
     ${soir ? (S.demain?.date === ajouterJours(t, 1)
       ? '<button class="gros second" data-a="soir">Demain est prêt · modifier</button>'
@@ -465,24 +500,29 @@ let rangDix = 0;
 function feuilleDix() {
   const mode = S.jour.mode;
   const liste = candidates(mode).filter(a => a.duree <= 10);
-  const a = mode !== 'garde' && liste[rangDix % (liste.length || 1)];
+  const a = !sansAction(mode) && liste[rangDix % (liste.length || 1)];
   feuille(a ? `<p class="doux">${DUREES[a.duree]}</p><h2>${esc(a.titre)}</h2>
       <button type="button" class="gros" data-a="faitDix" data-id="${esc(a.id)}">C’est fait</button>
       ${liste.length > 1 ? '<button type="button" class="gros second" data-a="autre">Une autre</button>' : ''}`
-    : `<h2>${mode === 'garde' ? 'En garde' : 'Rien de prévu'}</h2><p>Un verre d’eau et trois respirations, c’est déjà bien.</p>`);
+    : `<h2>${mode === 'garde' ? 'En garde' : mode === 'speciale' ? 'Journée spéciale' : 'Rien de prévu'}</h2><p>Un verre d’eau et trois respirations, c’est déjà bien.</p>`);
 }
 
-// Choix du soir : mode de demain, puis une action parmi 3 ou écrite à la main.
-function feuilleSoir(mode = S.demain?.mode || S.jour.mode) {
-  const props = mode === 'garde' ? [] : candidates(mode).slice(0, 3);
-  feuille(`<h2>Demain</h2><div class="choix">${Object.entries(MODES).map(([k, v]) =>
-      `<button type="button" aria-pressed="${k === mode}" data-a="modeDemain" data-v="${k}">${v}</button>`).join('')}</div>
+let demainChoisi = null;
+// Choix du soir : type et mode de demain, puis une action parmi 3 ou écrite à la main.
+function feuilleSoir(type, mode) {
+  const date = ajouterJours(aujourdhui(), 1), deja = S.demain?.date === date ? S.demain : null;
+  type ||= deja?.type || typePour(date, S.jour.type.endsWith('avec'));
+  mode = modeValide(type, mode || deja?.mode || (S.jour.mode === 'speciale' ? null : S.jour.mode));
+  demainChoisi = { type, mode };
+  const props = sansAction(mode) ? [] : candidates(mode).slice(0, 3);
+  feuille(`<h2>Demain</h2>${choixJournee(type, mode, 'typeDemain', 'modeDemain')}
     ${props.map((a, i) => `<label class="puce large"><input type="radio" name="action" value="${esc(a.id)}" ${i ? '' : 'checked'}><span>${esc(a.titre)}</span></label>`).join('')}
-    ${mode === 'garde' ? '<p>Garde : aucune action demandée.</p>' : champTexte('texte', 'Ou écris la tienne', '', '')}
+    ${sansAction(mode) ? `<p>${mode === 'garde' ? 'Garde' : 'Journée spéciale'} : aucune action demandée.</p>` : champTexte('texte', 'Ou écris la tienne', '', '')}
     <button class="gros">C’est choisi</button>`,
   f => {
     const texte = (f.texte || '').trim();
-    S.demain = { date: ajouterJours(aujourdhui(), 1), mode, texte: texte || null, actionId: texte ? null : f.action || null };
+    if (mode === 'speciale' && deja?.mode !== 'speciale' && !specialeOk(date)) return;
+    S.demain = { date, type, mode, texte: texte || null, actionId: texte ? null : f.action || null };
     valider();
     feuille('<div class="nuit"><p>🌙</p><h2>C’est noté, bonne nuit.</h2><p>Éteins l’écran, médite 2 minutes, puis au lit.</p></div>');
   });
@@ -579,7 +619,8 @@ const A = {
   },
   reussites: listeReussites,
   supprimerReussite: d => { retirer('reussites', d.id); valider(); listeReussites(); },
-  mode: d => { if (d.v === S.jour.mode) return; Object.assign(S.jour, { mode: d.v, actionId: null, texte: null, ecartees: [] }); valider(); },
+  type: d => changerJour(d.v, modeValide(d.v, S.jour.mode)),
+  mode: d => changerJour(S.jour.type, d.v),
   enfants: d => { S.jour.enfants = d.v; reussite(d.v); valider(); },
   fait: () => {
     const c = actionDuJour();
@@ -606,7 +647,8 @@ const A = {
   autre: () => { rangDix++; feuilleDix(); },
   faitDix: d => { cocherAction(trouver(d.id), true); fermer(); valider(); toast('Bravo 🌿'); },
   soir: () => feuilleSoir(),
-  modeDemain: d => feuilleSoir(d.v),
+  typeDemain: d => feuilleSoir(d.v, demainChoisi.mode),
+  modeDemain: d => feuilleSoir(demainChoisi.type, d.v),
   point: pointHebdo,
   nouveauProjet: () => feuilleProjet(),
   editerProjet: d => feuilleProjet(S.projets.find(p => p.id === d.id)),

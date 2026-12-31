@@ -68,6 +68,7 @@ main > .gros { margin: 0; }
 
 .choix { display: flex; flex-wrap: wrap; gap: 6px; }
 .choix > button { flex: 1; padding: 6px 8px; }
+.types { display: grid; grid-template-columns: 1fr 1fr; }
 .choix > [aria-pressed=true] { background: var(--accent); color: var(--sur-accent); border-color: var(--accent); }
 .puce { margin: 0; position: relative; }
 .puce input { position: absolute; opacity: 0; }

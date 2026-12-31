@@ -43,6 +43,35 @@ function score7(coches, habitude, aujourdhui) {
   return n;
 }
 
+// Modes proposés selon le type de journée. La Journée spéciale est toujours possible.
+const MODES_PAR_TYPE = {
+  'tt-sans': ['chantier', 'garde'],
+  'tt-avec': ['enfants', 'repos'],
+  'ferie-sans': ['chantier', 'garde'],
+  'ferie-avec': ['enfants', 'repos', 'chantier'],
+};
+const modesPour = type => [...MODES_PAR_TYPE[type], 'speciale'];
+
+// Week-end ou jour férié français (lundi de Pâques, Ascension et lundi de Pentecôte compris).
+function estFerie(date) {
+  const j = new Date(date + 'T12:00:00').getDay();
+  if (j === 0 || j === 6) return true;
+  if (['01-01', '05-01', '05-08', '07-14', '08-15', '11-01', '11-11', '12-25'].includes(date.slice(5))) return true;
+  const a = Number(date.slice(0, 4)), g = a % 19, c = Math.floor(a / 100);
+  const h = (c - Math.floor(c / 4) - Math.floor((8 * c + 13) / 25) + 19 * g + 15) % 30;
+  const i = h - Math.floor(h / 28) * (1 - Math.floor(29 / (h + 1)) * Math.floor((21 - g) / 11));
+  const l = i - (a + Math.floor(a / 4) + i + 2 - c + Math.floor(c / 4)) % 7;
+  const m = 3 + Math.floor((l + 40) / 44);
+  const paques = `${a}-${pad(m)}-${pad(l + 28 - 31 * Math.floor(m / 4))}`;
+  return [1, 39, 50].some(n => ajouterJours(paques, n) === date);
+}
+
+const typePour = (date, avecEnfants) => `${estFerie(date) ? 'ferie' : 'tt'}-${avecEnfants ? 'avec' : 'sans'}`;
+
+// Autres journées spéciales du même mois que « date ».
+const autresSpeciales = (dates, date) =>
+  new Set(dates.filter(d => d !== date && d.slice(0, 7) === date.slice(0, 7))).size;
+
 const somme = liste => liste.reduce((t, d) => t + d.montant, 0);
 
 function resteDuMois(budgetCourant, depenses, categories, aujourdhui) {
@@ -107,6 +136,7 @@ function verifier(d) {
       .every(k => d.reglages[k] === undefined || /^\d{2}:\d{2}$/.test(d.reglages[k]))
     && ['revenus', 'charges', 'courantes'].every(k => centimes(d.reglages[k]))
     && liste(d.reglages.habitudes, h => texte(h.id) && texte(h.nom)) && d.reglages.habitudes.length <= 3
+    && (d.speciales === undefined || (Array.isArray(d.speciales) && d.speciales.every(date)))
     && liste(d.projets, p => texte(p.id) && texte(p.nom) && liste(p.actions, a => texte(a.id) && texte(a.titre) && Array.isArray(a.modes)))
     && liste(d.idees, i => texte(i.id) && texte(i.texte))
     && liste(d.reussites, r => texte(r.id) && texte(r.texte) && date(r.date))
@@ -116,5 +146,5 @@ function verifier(d) {
 }
 
 if (typeof module !== 'undefined') module.exports = {
-  verifier, jourLogique,ajouterJours, lundi, dansPlage, lireMontant, score7, resteDuMois, etatEnveloppes, simuler, csvDepenses,
+  verifier, modesPour, estFerie, typePour, autresSpeciales, jourLogique, ajouterJours, lundi, dansPlage, lireMontant, score7, resteDuMois, etatEnveloppes, simuler, csvDepenses,
 };
