@@ -78,7 +78,9 @@ function semaine(date) {
 // On regarde le dernier vendredi passé. null si l'alternance n'est pas réglée.
 function avecEnfants(date, mn, { alternance, enfantsArrivee, enfantsDepart }) {
   if (alternance !== 'paire' && alternance !== 'impaire') return null;
-  const arrive = v => (semaine(v) % 2 === 0) === (alternance === 'paire');
+  // Après une semaine 53, la semaine 1 est impaire aussi : elle ne compte pas comme une deuxième arrivée de suite.
+  const arrive = v => (semaine(v) % 2 === 0) === (alternance === 'paire')
+    && !(alternance === 'impaire' && semaine(v) === 1 && semaine(ajouterJours(v, -7)) === 53);
   const v = ajouterJours(date, -((new Date(date + 'T12:00:00').getDay() + 2) % 7));
   if (v === date && mn < minutes(arrive(v) ? enfantsArrivee : enfantsDepart)) return arrive(ajouterJours(v, -7));
   return arrive(v);
